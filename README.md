@@ -47,7 +47,13 @@ From source:
 ./uninstall-mac.sh
 ```
 
-Or from the **dmg** in Releases: drag the app to `/Applications`, then register autostart:
+Or from the **dmg** in Releases: drag the app to `/Applications`. The app is ad-hoc signed and not notarized, so on first launch Gatekeeper may block it — right-click → Open once, or:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/WinPerfWidget.app
+```
+
+Then register autostart:
 
 ```bash
 mkdir -p ~/Library/LaunchAgents
