@@ -11,6 +11,7 @@ swiftc -O main.swift -o "$APP/Contents/MacOS/WinPerfWidget"
 cp Info.plist "$APP/Contents/Info.plist"
 [ -f AppIcon.icns ] && cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp icons/metric_*.png resources/metric_*.png "$APP/Contents/Resources/" 2>/dev/null || true
+cp com.xinshiji.winperfwidget.plist.tmpl "$APP/Contents/Resources/" 2>/dev/null || true
 codesign --force --sign - "$APP"
 
 echo "built: $APP"

@@ -40,12 +40,28 @@ That copies `collector.ps1` + `watchdog.ps1` to `C:\ProgramData\WinPerf`, opens 
 
 ## Install — Mac side
 
+From source:
+
 ```bash
 ./install-mac.sh        # builds, installs to ~/Applications, registers LaunchAgent
 ./uninstall-mac.sh
 ```
 
+Or from the **dmg** in Releases: drag the app to `/Applications`, then register autostart:
+
+```bash
+mkdir -p ~/Library/LaunchAgents
+sed "s|__APP_PATH__|/Applications/WinPerfWidget.app|" \
+  "/Applications/WinPerfWidget.app/Contents/Resources/com.xinshiji.winperfwidget.plist.tmpl" \
+  > ~/Library/LaunchAgents/com.xinshiji.winperfwidget.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xinshiji.winperfwidget.plist
+```
+
 Then right-click the menu bar widget → **Settings…** → set the collector address to `http://<windows-ip>:8766/metrics`.
+
+### Agent auto-configuration
+
+Paste [AGENT_PROMPT.md](AGENT_PROMPT.md) into any agent on your Mac (MCode / Claude Code / Cursor…): it clones the repo, runs both installers, points the widget at your Windows machine's IP, and verifies end to end.
 
 ## Notes & limits
 
