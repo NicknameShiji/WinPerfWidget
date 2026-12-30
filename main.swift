@@ -203,6 +203,27 @@ struct Sparkline: Shape {
     }
 }
 
+/// 状态指示灯：Windows 四格徽标造型，按连接状态染色
+struct WinLogo: View {
+    var color: Color
+    var size: CGFloat = 10
+    private var gap: CGFloat { size * 0.14 }
+    private var pane: CGFloat { (size - gap) / 2 }
+    var body: some View {
+        VStack(spacing: gap) {
+            HStack(spacing: gap) {
+                RoundedRectangle(cornerRadius: pane * 0.16).fill(color)
+                RoundedRectangle(cornerRadius: pane * 0.16).fill(color)
+            }
+            HStack(spacing: gap) {
+                RoundedRectangle(cornerRadius: pane * 0.16).fill(color)
+                RoundedRectangle(cornerRadius: pane * 0.16).fill(color)
+            }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 /// 状态栏按钮上的宿主视图：不拦截鼠标事件，让 NSStatusItem 的 button 收到点击
 final class PassthroughHosting<Content: View>: NSHostingView<Content> {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -215,8 +236,7 @@ struct MenuBarView: View {
     var body: some View {
         HStack(spacing: 6) {
             if settings.mbDot {
-                Circle().fill(model.state.color)
-                    .frame(width: 6, height: 6)
+                WinLogo(color: model.state.color, size: 9)
                     .frame(width: 10)
             }
             if settings.mbSpark {
@@ -306,9 +326,7 @@ struct WidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(model.state.color)
-                    .frame(width: 7, height: 7)
+                WinLogo(color: model.state.color, size: 10)
                 Text(model.host)
                     .font(.system(size: 12, weight: .bold))
                 Spacer()
