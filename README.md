@@ -1,51 +1,58 @@
 # WinPerfWidget
 
-macOS 状态栏小组件：实时监视局域网内一台 Windows 机器的性能（CPU / 内存 / 多 GPU / 网速 / 磁盘），数据经 HTTP JSON 从 Windows 拉回 Mac 渲染。
+A macOS menu bar widget that streams live performance metrics from a Windows machine on your LAN: CPU, RAM, every GPU, network throughput, disks, uptime.
 
-![logo](logo.png)
+![banner](banner.png)
 
-## 架构
+The Windows side is a single-file PowerShell collector exposing JSON over HTTP; the Mac side is a single-file SwiftUI app. No Xcode project, no third-party dependencies on either end.
+
+## Architecture
 
 ```
 Windows (collector.ps1, HttpListener :8766)          Mac (WinPerfWidget.app)
 ┌────────────────────────────────────────┐           ┌─────────────────────────────┐
-│ WMI/CIM: CPU% 内存 磁盘 网速(免本地化)   │  JSON     │ SwiftUI 状态栏固定槽位预览    │
-│ nvidia-smi: 全部 GPU 利用率/温度/功耗/显存 │ ────────► │ 左键卷展玻璃面板 / 右键菜单    │
-│ 看门狗计划任务每 5 分钟保活              │   每 2s    │ 设置页自定义显示元素          │
-└────────────────────────────────────────┘           │ 断连自动重连(绿/黄/红三态)     │
+│ WMI/CIM: CPU% RAM disks net (no locale  │  JSON     │ fixed-slot menu bar preview │
+│  issues); nvidia-smi: all GPUs, or WMI  │ ────────► │ left-click unfold panel     │
+│  GPU counters as fallback               │   every   │ right-click menu: settings, │
+│ watchdog scheduled task keeps it alive  │   N sec   │ floating window, refresh    │
+└────────────────────────────────────────┘           │ auto-reconnect after sleep   │
                                                      └─────────────────────────────┘
 ```
 
-## 功能
+## Features
 
-- **状态栏常驻预览**：状态点（绿=在线 / 黄=重连中 / 红=断开）、CPU 迷你曲线、CPU/内存/GPU%、网速——每个元素固定宽度槽位，数据跳动不影响布局
-- **左键卷展**：状态栏下方淡入展开完整面板；再点或点外部收起
-- **右键菜单**：设置… / 悬浮窗模式（桌面悬浮玻璃窗，位置记忆）/ 立即刷新 / 退出
-- **设置页**：状态栏与面板的元素级开关，持久化到 UserDefaults
-- **断连恢复**：Windows 休眠苏醒后自动续接（系统唤醒通知 + 网络路径监听 + 短超时 ephemeral session）；Windows 侧看门狗计划任务保活采集器进程
-- **多 GPU**：nvidia-smi 全卡枚举，面板逐卡显示；状态栏取最高负载
+- **Menu bar preview**: status dot (green online / yellow reconnecting / red offline), CPU sparkline, CPU / RAM / GPU % and net speed — every element is a fixed-width slot, so live data never makes the icon jitter; which elements show is up to you in Settings
+- **Unfold panel**: left-click expands a glass panel under the status item (0.18s fade + slide); click again or click away to collapse
+- **Per-element settings**: toggle each metric in the menu bar and in the panel; collector URL and poll interval (1/2/5/10s) configurable; persisted in UserDefaults
+- **Reconnect after disconnect**: Windows sleep/wake is handled automatically (system wake notification + network path monitor + short-timeout ephemeral session); a watchdog scheduled task on Windows restarts the collector if it ever dies
+- **Multi-GPU**: every NVIDIA card listed individually; on AMD/Intel/iGPU machines the collector falls back to locale-independent WMI GPU performance counters
+- **Iconography**: metric glyphs from iconfont (Alibaba Iconfont), rendered as transparent PNGs and bundled in the app
 
-## Windows 侧部署
+## Install — Windows side
 
-1. 把 `collector.ps1`、`watchdog.ps1` 放到 `C:\ProgramData\WinPerf\`
-2. 防火墙放行：`New-NetFirewallRule -DisplayName "WinPerf Widget 8766" -Direction Inbound -LocalPort 8766 -Protocol TCP -Action Allow`
-3. 启动采集器：`Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-ExecutionPolicy','Bypass','-File','C:\ProgramData\WinPerf\collector.ps1'`
-4. 计划任务：`WinPerfCollector`（登录自启采集器）、`WinPerfWatch`（每 5 分钟看门狗）
+Elevated PowerShell, from a checkout or the release zip:
 
-## Mac 侧部署
-
-```bash
-./build.sh                      # 编译出 build/WinPerfWidget.app
-cp -R build/WinPerfWidget.app ~/Applications/
-cp com.xinshiji.winperfwidget.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.xinshiji.winperfwidget.plist
+```powershell
+.\install-windows.ps1            # optional: -Port 8766
 ```
 
-改 Windows IP：`main.swift` 里 `PerfModel.url`（默认 `http://192.168.5.38:8766/metrics`）。
+That copies `collector.ps1` + `watchdog.ps1` to `C:\ProgramData\WinPerf`, opens the firewall port, starts the collector, and registers two scheduled tasks (`WinPerfCollector` at logon, `WinPerfWatch` every 5 min). `uninstall-windows.ps1` removes everything.
 
-## 开发
+## Install — Mac side
 
-单文件 Swift（`main.swift`，SwiftUI + AppKit + Network），`swiftc -O` 直接编译，无 Xcode 工程、无第三方依赖。Windows 侧为单文件 PowerShell 5.1。
+```bash
+./install-mac.sh        # builds, installs to ~/Applications, registers LaunchAgent
+./uninstall-mac.sh
+```
+
+Then right-click the menu bar widget → **Settings…** → set the collector address to `http://<windows-ip>:8766/metrics`.
+
+## Notes & limits
+
+- The collector binds all interfaces with **no auth** — LAN/home use only; don't expose it to the internet
+- The collector runs in the user session: it stops when Windows is at the lock screen before login
+- Windows PowerShell 5.1+, macOS 14+ (SwiftUI `Form.section`, `NWPathMonitor`)
+- Metric glyphs: Alibaba Iconfont (iconfont.cn), icons used as-is under their site license
 
 ## License
 

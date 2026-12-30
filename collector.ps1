@@ -1,5 +1,6 @@
 # WinPerf Collector — HTTP JSON metrics server for the Mac desktop widget
-# Listens on http://+:8766/metrics . Locale-independent (WMI/CIM, no Get-Counter).
+# Listens on http://+:$Port/metrics . Locale-independent (WMI/CIM, no Get-Counter).
+param([int]$Port = 8766)
 $ErrorActionPreference = 'Stop'
 
 function ParseD($s) {
@@ -48,6 +49,24 @@ function Collect-Metrics {
             }
         } catch { $gpus = @() }
     }
+    # 非 N 卡机器（AMD/Intel/核显）回退：WMI GPU 性能计数器，类名与系统语言无关
+    if ($gpus.Count -eq 0) {
+        try {
+            $adapters = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapter -ErrorAction SilentlyContinue)
+            $names = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+            for ($i = 0; $i -lt $adapters.Count; $i++) {
+                $nm = if ($i -lt $names.Count) { $names[$i] } else { "GPU $i" }
+                $gpus += [pscustomobject]@{
+                    name    = $nm
+                    util    = [math]::Round((ParseD $adapters[$i].UtilizationPercentage), 0)
+                    memUsed = 0.0
+                    memTot  = 0.0
+                    tempC   = 0.0
+                    powerW  = 0.0
+                }
+            }
+        } catch {}
+    }
 
     $netDown = 0.0; $netUp = 0.0
     try {
@@ -84,7 +103,7 @@ function Collect-Metrics {
 }
 
 $listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add('http://+:8766/')
+$listener.Prefixes.Add("http://+:$Port/")
 $listener.Start()
 while ($listener.IsListening) {
     $ctx = $listener.GetContext()

@@ -42,7 +42,11 @@ final class PerfModel: ObservableObject {
         let usedPct: Double
     }
 
-    static let url = URL(string: "http://192.168.5.38:8766/metrics")!
+    static var url: URL {
+        let s = WidgetSettings.shared.serverUrl.trimmingCharacters(in: .whitespaces)
+        return URL(string: s.isEmpty ? "http://192.168.5.38:8766/metrics" : s)
+            ?? URL(string: "http://192.168.5.38:8766/metrics")!
+    }
 
     /// 独立 ephemeral session：休眠苏醒后不复用死连接，短超时快速失败转重连态
     static let session: URLSession = {
@@ -138,13 +142,19 @@ final class WidgetSettings: ObservableObject {
     @Published var pnlGpu: Bool { didSet { save() } }
     @Published var pnlNet: Bool { didSet { save() } }
     @Published var pnlDisks: Bool { didSet { save() } }
+    // 连接（普适性：别人装在自己的 Mac + Windows 上时改这里）
+    @Published var serverUrl: String { didSet { save() } }
+    @Published var pollInterval: Double { didSet { save() } }
 
     init() {
         d.register(defaults: [
             "mbDot": true, "mbSpark": true, "mbCpu": true, "mbRam": true,
             "mbGpu": true, "mbNet": false,
             "pnlCpu": true, "pnlRam": true, "pnlGpu": true, "pnlNet": true, "pnlDisks": true,
+            "serverUrl": "http://192.168.5.38:8766/metrics", "pollInterval": 2.0,
         ])
+        serverUrl = d.string(forKey: "serverUrl") ?? "http://192.168.5.38:8766/metrics"
+        pollInterval = d.double(forKey: "pollInterval") == 0 ? 2.0 : d.double(forKey: "pollInterval")
         mbDot = d.bool(forKey: "mbDot")
         mbSpark = d.bool(forKey: "mbSpark")
         mbCpu = d.bool(forKey: "mbCpu")
@@ -170,6 +180,8 @@ final class WidgetSettings: ObservableObject {
         d.set(pnlGpu, forKey: "pnlGpu")
         d.set(pnlNet, forKey: "pnlNet")
         d.set(pnlDisks, forKey: "pnlDisks")
+        d.set(serverUrl, forKey: "serverUrl")
+        d.set(pollInterval, forKey: "pollInterval")
         onRelayout?()
     }
 }
@@ -266,12 +278,19 @@ struct Row: View {
     let label: String
     let pct: Double
     let value: String
+    var icon: String? = nil
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
+            if let icon, let img = NSImage(named: icon) {
+                Image(nsImage: img)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 13, height: 13)
+            }
             Text(label)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-                .frame(width: 30, alignment: .leading)
+                .frame(width: 34, alignment: .leading)
             MetricBar(pct: pct)
             Text(value)
                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
@@ -301,15 +320,18 @@ struct WidgetView: View {
             Divider().opacity(0.3)
 
             if settings.pnlCpu {
-                Row(label: "CPU", pct: model.cpu, value: String(format: "%.0f%%", model.cpu))
+                Row(label: "CPU", pct: model.cpu, value: String(format: "%.0f%%", model.cpu),
+                    icon: "metric_cpu")
             }
             if settings.pnlRam {
                 Row(label: "内存", pct: model.ramPct,
-                    value: String(format: "%.1f/%.0fG", model.ramUsed, model.ramTotal))
+                    value: String(format: "%.1f/%.0fG", model.ramUsed, model.ramTotal),
+                    icon: "metric_ram")
             }
             if settings.pnlGpu && !model.gpus.isEmpty {
                 ForEach(Array(model.gpus.enumerated()), id: \.element.id) { idx, g in
-                    Row(label: "GPU\(idx)", pct: g.util, value: String(format: "%.0f%%", g.util))
+                    Row(label: "GPU\(idx)", pct: g.util, value: String(format: "%.0f%%", g.util),
+                        icon: "metric_gpu")
                     Text(g.name + "  " + g.detail)
                         .font(.system(size: 9))
                         .foregroundStyle(.secondary)
@@ -318,6 +340,12 @@ struct WidgetView: View {
             }
             if settings.pnlNet {
                 HStack(spacing: 12) {
+                    if let img = NSImage(named: "metric_net") {
+                        Image(nsImage: img)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 13, height: 13)
+                    }
                     HStack(spacing: 3) {
                         Image(systemName: "arrow.down")
                         Text(String(format: "%.1f", model.netDown))
@@ -334,7 +362,7 @@ struct WidgetView: View {
             }
             if settings.pnlDisks {
                 ForEach(model.disks) { d in
-                    Row(label: d.label, pct: d.usedPct, value: d.freeText)
+                    Row(label: d.label, pct: d.usedPct, value: d.freeText, icon: "metric_disk")
                 }
             }
             HStack {
@@ -363,6 +391,17 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("连接") {
+                TextField("采集器地址", text: $settings.serverUrl)
+                    .font(.system(size: 12, design: .monospaced))
+                Picker("刷新间隔", selection: $settings.pollInterval) {
+                    Text("1s").tag(1.0)
+                    Text("2s").tag(2.0)
+                    Text("5s").tag(5.0)
+                    Text("10s").tag(10.0)
+                }
+                .pickerStyle(.segmented)
+            }
             Section("状态栏预览（元素宽度固定，只随开关变化）") {
                 Toggle("状态点（绿=在线 黄=重连 红=断开）", isOn: $settings.mbDot)
                 Toggle("CPU 迷你曲线", isOn: $settings.mbSpark)
@@ -400,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var pollTimer: Timer?
     var outsideMonitor: Any?
     var pathMonitor: NWPathMonitor?
+    var lastPoll = Date.distantPast
     var dropdownVisible = false
     private let frameKey = "WinPerfFloatingFrame"
 
@@ -439,8 +479,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         dropdown.contentView = NSHostingView(rootView: WidgetView(model: model))
 
         model.poll()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            self?.model.poll()
+        lastPoll = Date()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self,
+                  Date().timeIntervalSince(self.lastPoll) >= WidgetSettings.shared.pollInterval else { return }
+            self.lastPoll = Date()
+            self.model.poll()
         }
 
         // 断连恢复：系统苏醒 / 网络恢复 → 立即补采
